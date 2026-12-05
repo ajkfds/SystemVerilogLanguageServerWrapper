@@ -1,0 +1,53 @@
+using System;
+using SystemVerilogLanguageServer.Server;
+
+namespace SystemVerilogLanguageServerWrapper;
+
+/// <summary>
+/// Maps <see cref="WrapperSettings"/> onto <see cref="LspServerOptions"/>.
+///
+/// <para>
+/// <b>Why this is its own type.</b> The mapping is the whole "configure the
+/// server without touching it" promise, and it has one rule that is easy to get
+/// wrong: <b>an unset setting must leave the server's own default in place</b>.
+/// Writing 0 for a missing number, or an empty string for a missing name, would
+/// quietly change the server's behaviour - so the mapping is separated from the
+/// executable and tested on its own.
+/// </para>
+/// </summary>
+public static class WrapperServerOptions
+{
+    /// <summary>
+    /// Builds the options, keeping the server's defaults for anything the
+    /// settings do not mention.
+    /// </summary>
+    /// <param name="settings">The parsed settings (never null).</param>
+    /// <param name="contribution">The host's menu rows, or null for none.</param>
+    /// <param name="log">Receives the server's log lines (stderr by default).</param>
+    public static LspServerOptions Build(
+        WrapperSettings settings,
+        IMenuContribution? contribution,
+        Action<string>? log = null)
+    {
+        LspServerOptions options = new()
+        {
+            MenuContribution = contribution,
+            Log = log,
+        };
+        if (settings?.Server == null) return options;
+
+        // Only a positive value is applied: 0 / a negative number would mean
+        // "parse nothing eagerly", which is never what a user intends.
+        if (settings.Server.MaxEagerParseFiles is int eager && eager > 0)
+        {
+            options.MaxEagerParseFiles = eager;
+        }
+
+        if (!string.IsNullOrWhiteSpace(settings.Server.Name))
+        {
+            options.ServerName = settings.Server.Name!;
+        }
+
+        return options;
+    }
+}

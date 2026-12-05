@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>SystemVerilogLanguageServerWrapper</RootNamespace>
+    <AssemblyName>SystemVerilogLanguageServerWrapper</AssemblyName>
+
+    <!-- A publish of this project is what the VS Code extension spawns (it is
+         bundled into vscode-extension/server/ and shipped inside the .vsix), so
+         it must stay small. The same two defaults as the server:
+         referenced packages ship their symbols regardless of
+         -p:DebugType=none, and every platform's native assets land under
+         runtimes/<rid>. See scripts/bundle-server.js, which also empties the
+         folder and prunes. -->
+    <CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The wrapper runs the server's LSP loop in-process (see
+         Server/LspServerHost.cs): it must NOT reimplement the protocol, and the
+         server must not have to know the wrapper exists. Referencing the server
+         also brings SystemVerilogCore (the UI-free contracts, the menus and the
+         parser) transitively. -->
+    <ProjectReference Include="..\SystemVerilogLanguageServer\SystemVerilogLanguageServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SystemVerilogLanguageServer.Tests" />
+  </ItemGroup>
+
+</Project>
