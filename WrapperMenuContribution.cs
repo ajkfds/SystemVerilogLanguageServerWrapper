@@ -162,6 +162,17 @@ public sealed class WrapperMenuContribution : IMenuContribution
             });
         }
 
+        // The Simulation submenu rows (Run Simulation / Create FileList / Show
+        // WaveView / Open Simulation Folder / Terminal on Simulation Folder).
+        //
+        // Always registered: they are this wrapper's own feature, not an example,
+        // and their bodies are stubs that start nothing. They are added to the
+        // server's existing "Simulation" flyout rather than creating a second one
+        // with the same label.
+        WrapperSimulationContribution.RegisterRows();
+        log?.Invoke("simulation: registered " +
+            WrapperSimulationContribution.RowIds.Count + " stub row(s)");
+
         // The worked examples (one menu row + one snippet, written in C#). Off
         // unless the settings ask for them, so an otherwise empty settings file
         // still behaves exactly like the bare server.
@@ -207,8 +218,12 @@ public sealed class WrapperMenuContribution : IMenuContribution
         NavigateNodeMenuContext context,
         string? argument)
     {
-        // A row written in C# (the worked example) answers before the settings
-        // rows: it is not declarative, so it has no WrapperMenuEntry.
+        // A row written in C# answers before the settings rows: it is not
+        // declarative, so it has no WrapperMenuEntry.
+        NavigateNodeMenuBuilder.InvokeResult? simulation =
+            WrapperSimulationContribution.Invoke(id, context, argument);
+        if (simulation != null) return simulation;
+
         NavigateNodeMenuBuilder.InvokeResult? example =
             WrapperExampleContribution.Invoke(id, context, argument);
         if (example != null) return example;
@@ -237,7 +252,16 @@ public sealed class WrapperMenuContribution : IMenuContribution
     /// <see cref="HierarchyMenuCatalog.ActionKind"/>.
     /// </remarks>
     public string? GetDisabledReason(string id, NavigateNodeMenuContext context)
-        => WrapperExampleContribution.GetDisabledReason(id, context);
+    {
+        // The simulation rows are always runnable (they start nothing), so they
+        // answer before the example row. Both return null for an id that is not
+        // theirs, so the server keeps its own rows.
+        string? simulation = WrapperSimulationContribution.GetDisabledReason(id, context);
+        if (simulation != null) return simulation;
+        if (WrapperSimulationContribution.RowIds.Contains(id)) return null;
+
+        return WrapperExampleContribution.GetDisabledReason(id, context);
+    }
 
     /// <inheritdoc />
     /// <remarks>
