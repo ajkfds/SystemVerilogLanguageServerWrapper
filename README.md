@@ -142,11 +142,21 @@ to `SystemVerilogCore`, and the wrapper only reads what the server hands it. It
 registers rows and answers questions about those rows. That is what keeps
 "the wrapper adds features" from becoming "a second data owner".
 
-## Verifying a settings file
+## Tests
 
-There is **no test project in this repository** (the companion
-`SystemVerilogLanguageServer.Tests` project lives with the desktop editor). The
-guarantees that matter can be checked directly with the binary:
+`SystemVerilogLanguageServer.Tests/WrapperSettingsTests.cs` covers the settings →
+catalog → wire path, including the guarantees that matter most:
+
+- a wrapper with an empty settings file behaves **exactly** like the server,
+- a settings row can never replace a built-in row,
+- registration is idempotent (a reload cannot duplicate rows),
+- a row the wrapper does not own falls through to the server's own handling.
+
+```
+dotnet test SystemVerilogLanguageServer.Tests/SystemVerilogLanguageServer.Tests.csproj
+```
+
+The same properties can be checked by hand with the binary:
 
 | Guarantee | How to check |
 |---|---|
