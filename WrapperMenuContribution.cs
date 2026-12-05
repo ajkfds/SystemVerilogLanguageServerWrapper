@@ -36,6 +36,11 @@ public sealed class WrapperMenuContribution : IMenuContribution
     private readonly Dictionary<string, WrapperToolEntry> toolEntries =
         new Dictionary<string, WrapperToolEntry>(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, WrapperSnippetEntry> snippetEntries =
+        new Dictionary<string, WrapperSnippetEntry>(StringComparer.Ordinal);
+
+    private readonly bool examplesEnabled;
+
     private readonly Action<string>? log;
 
     /// <summary>Creates the contribution and records the rows it will own.</summary>
@@ -65,6 +70,25 @@ public sealed class WrapperMenuContribution : IMenuContribution
             }
             toolEntries[entry.Id] = entry;
         }
+
+        foreach (WrapperSnippetEntry entry in settings.Snippets?.Entries ?? new List<WrapperSnippetEntry>())
+        {
+            if (string.IsNullOrWhiteSpace(entry.Id))
+            {
+                log?.Invoke("snippets: skipped a row without an id");
+                continue;
+            }
+            if (string.IsNullOrEmpty(entry.Template))
+            {
+                // A snippet with no template would insert nothing while looking
+                // like it worked - worse than not offering it.
+                log?.Invoke("snippets: skipped '" + entry.Id + "' because it has no template");
+                continue;
+            }
+            snippetEntries[entry.Id] = entry;
+        }
+
+        examplesEnabled = settings.Examples?.Enabled == true;
     }
 
     /// <summary>
@@ -121,6 +145,31 @@ public sealed class WrapperMenuContribution : IMenuContribution
                 ContributedByHost = true,
             });
         }
+
+        // A declarative snippet is a tool-menu row AND a snippet kind: the row
+        // makes it reachable from Shift+Space, the snippet kind is what
+        // rtl/snippet answers. Both come from the same settings entry, so a user
+        // cannot add one half by accident.
+        foreach (WrapperSnippetEntry configured in snippetEntries.Values)
+        {
+            ToolMenuCatalog.Register(new ToolMenuCatalog.Entry
+            {
+                Id = configured.Id,
+                Label = string.IsNullOrEmpty(configured.Label) ? configured.Id : configured.Label,
+                Detail = configured.Detail ?? string.Empty,
+                Hosts = ParseHosts(configured.Hosts, HierarchyMenuCatalog.Hosts.Both),
+                ContributedByHost = true,
+            });
+        }
+
+        // The worked examples (one menu row + one snippet, written in C#). Off
+        // unless the settings ask for them, so an otherwise empty settings file
+        // still behaves exactly like the bare server.
+        if (examplesEnabled)
+        {
+            WrapperExampleContribution.RegisterRows();
+            log?.Invoke("examples: registered the example menu row and snippet");
+        }
     }
 
     /// <summary>
@@ -158,6 +207,12 @@ public sealed class WrapperMenuContribution : IMenuContribution
         NavigateNodeMenuContext context,
         string? argument)
     {
+        // A row written in C# (the worked example) answers before the settings
+        // rows: it is not declarative, so it has no WrapperMenuEntry.
+        NavigateNodeMenuBuilder.InvokeResult? example =
+            WrapperExampleContribution.Invoke(id, context, argument);
+        if (example != null) return example;
+
         if (!menuEntries.TryGetValue(id, out WrapperMenuEntry? configured)) return null;
 
         HierarchyMenuCatalog.Entry? entry = HierarchyMenuCatalog.Find(id);
@@ -181,7 +236,8 @@ public sealed class WrapperMenuContribution : IMenuContribution
     /// <see cref="NavigateNodeMenuBuilder.Build"/>, because the row keeps its
     /// <see cref="HierarchyMenuCatalog.ActionKind"/>.
     /// </remarks>
-    public string? GetDisabledReason(string id, NavigateNodeMenuContext context) => null;
+    public string? GetDisabledReason(string id, NavigateNodeMenuContext context)
+        => WrapperExampleContribution.GetDisabledReason(id, context);
 
     /// <inheritdoc />
     /// <remarks>
@@ -197,6 +253,14 @@ public sealed class WrapperMenuContribution : IMenuContribution
         int selectionStart,
         int selectionEnd)
     {
+        // A snippet row is answered by this host through BuildSnippet: the client
+        // asks rtl/snippet with this id as the kind. There is nothing to do here,
+        // so the row reports success and the client performs the insertion.
+        if (snippetEntries.ContainsKey(id))
+        {
+            return new ToolMenuContributionResult();
+        }
+
         if (!toolEntries.TryGetValue(id, out WrapperToolEntry? configured)) return null;
 
         if (!string.IsNullOrEmpty(configured.Command))
@@ -219,11 +283,181 @@ public sealed class WrapperMenuContribution : IMenuContribution
         int selectionStart,
         int selectionEnd)
     {
+        // A declarative snippet is always offered: its text does not depend on
+        // the caret, so there is nothing that could make it unavailable.
+        if (snippetEntries.ContainsKey(id)) return null;
+
         if (!toolEntries.TryGetValue(id, out WrapperToolEntry? configured)) return null;
 
         return string.IsNullOrEmpty(configured.Command)
             ? "this tool has no command configured"
             : null;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// A snippet has two sources here, and the order matters:
+    /// </para>
+    /// <list type="number">
+    /// <item>
+    /// <b>the worked example</b> (<see cref="WrapperExampleContribution"/>) -
+    /// text computed from the parse tree;
+    /// </item>
+    /// <item>
+    /// <b>a settings template</b> - literal text with tab stops. It is rendered
+    /// as <b>both</b> a VS Code snippet and plain text (with the tab stop
+    /// defaults inlined), so the desktop editor and the extension insert exactly
+    /// the same content. A template that cannot be rendered is reported instead
+    /// of silently inserting nothing.
+    /// </item>
+    /// </list>
+    /// <para>
+    /// Returning null for a name that is neither means "not mine", so the server
+    /// reports <c>unknown snippet: &lt;name&gt;</c> and the built-in snippets keep
+    /// working untouched.
+    /// </para>
+    /// </remarks>
+    public SnippetProvider.SnippetResult? BuildSnippet(
+        IVerilogSourceFile file,
+        SystemVerilogCore.Verilog.ParsedDocument parsedDocument,
+        int index,
+        string name,
+        string? argument,
+        int selectionStart,
+        int selectionEnd)
+    {
+        SnippetProvider.SnippetResult? example = WrapperExampleContribution.BuildSnippet(
+            file, parsedDocument, index, name, argument, selectionStart, selectionEnd);
+        if (example != null) return example;
+
+        if (!snippetEntries.TryGetValue(name, out WrapperSnippetEntry? configured)) return null;
+
+        SnippetProvider.SnippetResult result = new();
+        string plainText;
+        try
+        {
+            plainText = StripTabStops(configured.Template);
+        }
+        catch (Exception ex)
+        {
+            result.Message = "the snippet template could not be read: " + ex.Message;
+            return result;
+        }
+
+        result.Snippets.Add(new SnippetProvider.SnippetEntry
+        {
+            Label = string.IsNullOrEmpty(configured.Label) ? configured.Id : configured.Label,
+            Detail = configured.Detail,
+            Kind = SnippetProvider.SnippetKind.Insert,
+            Start = index,
+            End = index,
+            SnippetText = configured.Template,
+            // The fields are not reported: a settings template has no logical
+            // field names, and inventing them would make the desktop editor's
+            // highlight list disagree with the text. It inserts plainText, which
+            // is the same content with the defaults inlined.
+            PlainText = plainText,
+        });
+        return result;
+    }
+
+    /// <summary>
+    /// Renders VS Code snippet text as plain text by inlining every tab stop's
+    /// default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>${1:default}</c> keeps <c>default</c>, <c>${1|a,b|}</c> keeps <c>a</c>
+    /// (the first choice, which is what VS Code shows), and a bare <c>${1}</c>
+    /// becomes nothing. An escaped character (<c>\$</c>, <c>\}</c>, <c>\\</c>) is
+    /// unescaped, because the literal text the host inserts must contain the
+    /// character itself.
+    /// </para>
+    /// <para>
+    /// This lives on the wrapper side on purpose: the server must not learn a
+    /// second template dialect. A template a user writes is VS Code syntax, and
+    /// only a host that can insert it needs to understand it.
+    /// </para>
+    /// </remarks>
+    internal static string StripTabStops(string template)
+    {
+        if (string.IsNullOrEmpty(template)) return string.Empty;
+
+        System.Text.StringBuilder sb = new(template.Length);
+        int i = 0;
+        while (i < template.Length)
+        {
+            char c = template[i];
+
+            if (c == '\\' && i + 1 < template.Length)
+            {
+                // \$ \} \\ are escapes in snippet text; keep the character.
+                sb.Append(template[i + 1]);
+                i += 2;
+                continue;
+            }
+
+            if (c != '$' || i + 1 >= template.Length || template[i + 1] != '{')
+            {
+                sb.Append(c);
+                i++;
+                continue;
+            }
+
+            int end = FindSnippetPlaceholderEnd(template, i);
+            if (end < 0)
+            {
+                // Not a well-formed placeholder: keep the text as written rather
+                // than dropping the rest of the snippet.
+                sb.Append(c);
+                i++;
+                continue;
+            }
+
+            string body = template.Substring(i + 2, end - i - 2);
+
+            // ${1:default}
+            int colon = body.IndexOf(':');
+            int pipe = body.IndexOf('|');
+            if (colon >= 0 && (pipe < 0 || colon < pipe))
+            {
+                sb.Append(body.Substring(colon + 1));
+            }
+            else if (pipe >= 0)
+            {
+                // ${1|a,b|}: the first choice is what the user sees.
+                int close = body.LastIndexOf('|');
+                string choices = close > pipe ? body.Substring(pipe + 1, close - pipe - 1) : body.Substring(pipe + 1);
+                int comma = choices.IndexOf(',');
+                sb.Append(comma < 0 ? choices : choices.Substring(0, comma));
+            }
+            // ${1} (a bare tab stop) contributes nothing.
+
+            i = end + 1;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// The index of the <c>}</c> that closes the <c>${</c> at
+    /// <paramref name="start"/>, or -1 when it is not a placeholder.
+    /// </summary>
+    private static int FindSnippetPlaceholderEnd(string text, int start)
+    {
+        int depth = 0;
+        for (int i = start + 1; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '\\') { i++; continue; }
+            if (c == '{') depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     // ---------------------- helpers ----------------------

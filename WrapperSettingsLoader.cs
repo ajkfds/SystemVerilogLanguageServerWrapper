@@ -219,6 +219,33 @@ public static class WrapperSettingsLoader
         sb.Append("    #  detail: does something at the caret\n");
         sb.Append("    #  hosts: vscode\n");
         sb.Append("    #  command: systemverilogLsp.snippet.autoFormat\n");
+        sb.Append('\n');
+        sb.Append("snippets:\n");
+        sb.Append("  entries:\n");
+        sb.Append("    # A snippet whose text you write here. It appears in the tool\n");
+        sb.Append("    # menu (Shift+Space) and is inserted through rtl/snippet.\n");
+        sb.Append("    # The template is VS Code snippet syntax: ${1:name} is a tab\n");
+        sb.Append("    # stop, ${1} a blank one, ${1|a,b|} a choice. The same text is\n");
+        sb.Append("    # rendered for the desktop editor, so both insert the same\n");
+        sb.Append("    # content.\n");
+        sb.Append("    # A snippet that has to COMPUTE its text (walk the parse tree)\n");
+        sb.Append("    # is added in C# instead - see WrapperExampleContribution.\n");
+        sb.Append("    #- id: exampleSnippet\n");
+        sb.Append("    #  label: Example Snippet\n");
+        sb.Append("    #  detail: inserts a small block\n");
+        sb.Append("    #  hosts: both\n");
+        sb.Append("    #  template: |\n");
+        sb.Append("    #    // TODO: ${1:describe}\n");
+        sb.Append("    #    assign ${2:signal} = ${3:expression};\n");
+        sb.Append('\n');
+        sb.Append("examples:\n");
+        sb.Append("  # Registers the worked example from WrapperExampleContribution:\n");
+        sb.Append("  # one hierarchy menu row (a module summary computed from the\n");
+        sb.Append("  # parse tree) and one snippet (a port list). It shows how to add\n");
+        sb.Append("  # behaviour that a settings file cannot describe. Off by default,\n");
+        sb.Append("  # because an otherwise empty settings file must behave exactly\n");
+        sb.Append("  # like the bare server.\n");
+        sb.Append("  #enabled: true\n");
         return sb.ToString();
     }
 }

@@ -77,6 +77,22 @@ tools:
       detail: "does something at the caret"
       hosts: vscode
       command: systemverilogLsp.snippet.autoFormat
+
+snippets:
+  entries:
+    # A snippet whose text you write here (VS Code snippet syntax). It appears
+    # in the tool menu and is inserted through rtl/snippet.
+    - id: myHeader
+      label: "Insert File Header"
+      detail: "copyright header"
+      hosts: both
+      template: |
+        // ${1:copyright} ${2:year}
+        // ${3:description}
+
+examples:
+  # Registers the worked example from WrapperExampleContribution (see below).
+  enabled: true
 ```
 
 Print a commented starting point with:
@@ -96,6 +112,66 @@ client to run something it cannot:
 
 A row that needs **new behaviour** is added in C# (see `WrapperMenuContribution`),
 not in the settings file.
+
+### Adding a menu row from C# — the worked example
+
+`WrapperExampleContribution` is a compiled, tested example of the two things a
+settings file cannot express. Turn it on with `examples: { enabled: true }` and
+look at the menu; the code is the documentation.
+
+| Example | What it shows |
+|---|---|
+| `wrapperExample.moduleSummary` (menu row) | The label / targets / ordering are plain data; the **text is computed** from the parse result (building blocks and instance counts per file). |
+| `wrapperExample.portList` (snippet) | The inserted text **cannot be a literal**: it is one `.port(  )` line per port of the instantiated module, which only exists in the parse tree. |
+
+Two flags on the catalog entry are what make a host-run row work, and both are
+easy to get wrong:
+
+- `ContributedByHost = true` — tells the server "the host runs this one". Without
+  it the server tries to run the row itself and reports
+  `no handler for menu entry`.
+- `Hosts = VsCode` — the row is only offered where it can actually run. The
+  wrapper is the VS Code binary, so the desktop editor has no wrapper to
+  contribute it.
+
+The host answers three questions, which is exactly what
+`IMenuContribution` exists for:
+
+| Method | Question |
+|---|---|
+| `GetDisabledReason` | Can this row run for this node? (asked while the menu is **built**, so the row is greyed out instead of failing on click) |
+| `Invoke` | Run it, and return the text / operation the client shows |
+| `BuildSnippet` | Produce a snippet's text (the wrapper is asked only **after** the server's own snippets, so a contributed name can never redefine a built-in tool) |
+
+Returning `null` from any of them means "not mine", and the server keeps its own
+behaviour — a host can add rows, never redefine them.
+
+`examples` is **off by default**: an otherwise empty settings file must still
+behave exactly like the bare server, which is the wrapper's central promise.
+
+### Adding a snippet from the settings file
+
+A `snippets:` entry is literal text with tab stops, so no C# is involved:
+
+```yaml
+snippets:
+  entries:
+    - id: myHeader
+      label: "Insert File Header"
+      hosts: both
+      template: |
+        // ${1:copyright} ${2:year}
+```
+
+- `${1:default}` is a prefilled tab stop, `${1}` a blank one, `${1|a,b|}` a
+  choice.
+- The same template is rendered for the desktop editor with the defaults
+  inlined, so both hosts insert identical content.
+- The id is the `kind` sent to `rtl/snippet`, so it must not change once
+  published.
+- The entry also becomes a tool-menu row, so a user cannot add the snippet
+  without a way to reach it.
+- A snippet that must **compute** its text is added in C# (see above).
 
 ### `id` naming
 

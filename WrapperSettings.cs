@@ -12,8 +12,9 @@ namespace SystemVerilogLanguageServerWrapper;
 /// user can change how the language server behaves <b>without touching the
 /// server</b> - and, for the common cases, without recompiling anything. Those
 /// cases are all declarative: a tuning number and a list of menu rows. Anything
-/// that needs real logic stays in C# (see <see cref="MenuContribution"/>), which
-/// keeps this file a plain data shape that can be validated and printed.
+/// that needs real logic stays in C# (see <see cref="WrapperMenuContribution"/>
+/// and <see cref="WrapperExampleContribution"/>), which keeps this file a plain
+/// data shape that can be validated and printed.
 /// </para>
 ///
 /// <para>
@@ -40,8 +41,88 @@ public sealed class WrapperSettings
     /// <summary>Extra rows for the tool menu (the Shift+Space list).</summary>
     public WrapperToolsSection Tools { get; set; } = new WrapperToolsSection();
 
+    /// <summary>Extra snippets the server does not define.</summary>
+    public WrapperSnippetsSection Snippets { get; set; } = new WrapperSnippetsSection();
+
+    /// <summary>
+    /// The worked examples of adding behaviour in C# (see
+    /// <see cref="WrapperExampleContribution"/>). Off by default, because a
+    /// settings file that changes nothing must leave the server's menus exactly
+    /// as they are - an example row that always shows up would break that.
+    /// </summary>
+    public WrapperExamplesSection Examples { get; set; } = new WrapperExamplesSection();
+
     /// <summary>Where the settings were read from, for the log.</summary>
     public string? SourcePath { get; set; }
+}
+
+/// <summary>The <c>examples:</c> section.</summary>
+public sealed class WrapperExamplesSection
+{
+    /// <summary>
+    /// Registers the example menu row and the example snippet from
+    /// <see cref="WrapperExampleContribution"/>.
+    /// </summary>
+    /// <remarks>
+    /// This is how a user sees the shape of a host-contributed row without
+    /// writing any C#: turn it on, look at the menu, then copy the code. It is
+    /// off by default so an otherwise empty settings file behaves exactly like
+    /// the bare server.
+    /// </remarks>
+    public bool Enabled { get; set; }
+}
+
+/// <summary>The <c>snippets:</c> section.</summary>
+public sealed class WrapperSnippetsSection
+{
+    /// <summary>Rows to add, in file order.</summary>
+    public List<WrapperSnippetEntry> Entries { get; set; } = new List<WrapperSnippetEntry>();
+}
+
+/// <summary>
+/// One snippet the wrapper adds: a literal template the server inserts at the
+/// caret.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This is the declarative case, and it covers the common need ("insert this
+/// boilerplate"). The template is <b>VS Code snippet text</b>: <c>${1:name}</c>
+/// is a tab stop with a default, <c>${1}</c> a blank one and <c>${1|a,b|}</c> a
+/// choice. The same text is rendered as plain text for hosts that cannot insert
+/// a snippet, so the desktop editor and VS Code insert identical content.
+/// </para>
+/// <para>
+/// A snippet that has to <b>compute</b> its text (walk the parse tree, derive
+/// names) cannot be expressed here; that one is added in C# - see
+/// <see cref="WrapperExampleContribution"/>.
+/// </para>
+/// </remarks>
+public sealed class WrapperSnippetEntry
+{
+    /// <summary>
+    /// Stable id. It is the <c>kind</c> the client sends back to
+    /// <c>rtl/snippet</c>, so it must not change once published.
+    /// </summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Human readable name (picker label).</summary>
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>One line explaining what the snippet inserts.</summary>
+    public string Detail { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The text to insert, as VS Code snippet text (<c>${1:name}</c> tab stops).
+    /// Newlines are written literally in YAML (<c>|</c> / <c>&gt;</c> blocks).
+    /// </summary>
+    public string Template { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Hosts that offer the snippet: <c>desktop</c> / <c>vscode</c> /
+    /// <c>both</c>. Null means <c>both</c>: a snippet is text, so both hosts can
+    /// insert it.
+    /// </summary>
+    public string? Hosts { get; set; }
 }
 
 /// <summary>The <c>server:</c> section.</summary>
@@ -121,7 +202,7 @@ public sealed class WrapperMenuEntry
     /// are the operations both hosts already know how to perform, so a settings
     /// file can never ask the extension to run something it cannot. A row that
     /// needs new behaviour is added in C# instead (see
-    /// <see cref="MenuContribution"/>).
+    /// <see cref="WrapperExampleContribution"/> for a worked example).
     /// </remarks>
     public string? Action { get; set; }
 
@@ -174,7 +255,7 @@ public sealed class WrapperToolEntry
 
     /// <summary>
     /// The command the VS Code client runs for this row, or null when the row
-    /// is answered by the wrapper's C# (<see cref="MenuContribution"/>).
+    /// is answered by the wrapper's C# (<see cref="WrapperMenuContribution"/>).
     /// </summary>
     /// <remarks>
     /// A command id is the declarative case: the row only needs to name a VS
