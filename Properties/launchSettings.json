@@ -7,19 +7,19 @@
     // The wrapper is launched with `--port 9250`, so it listens on the loopback
     // interface instead of using stdin/stdout. The VS Code extension then
     // CONNECTS to that port when SVLSP_SERVER_PORT is set - which is what the
-    // "Run Extension (connect to C# debug server) [compound only]" launch
-    // configuration does.
+    // "Run Extension (connect to C# server :9250)" launch configuration does.
     //
     // Workflow:
     //   1. Visual Studio: F5 here (this profile)
-    //   2. VS Code: open RtlEditorVscodeExtension and press F5 with
-    //      "Run Extension (connect to C# debug server) [compound only]"
+    //   2. VS Code: open the repository root and press F5 with
+    //      "Run Extension (connect to C# server :9250)"
     //      (NOT the "Extension + Language Server" compound - that one would
     //      launch a second server and compete for the port)
     //
-    // The port must match SVLSP_SERVER_PORT in
-    // RtlEditorVscodeExtension/.vscode/launch.json. DebugLaunchConfigTests
-    // checks that the two agree.
+    // The port must match SVLSP_SERVER_PORT in <repo>/.vscode/launch.json.
+    // They are hand-kept in step: a mismatch makes the extension wait, give up
+    // and fall back to spawning the bundled (published) server, which binds no
+    // C# breakpoint.
     "Wrapper (debug with the VS Code extension)": {
       "commandName": "Project",
       "commandLineArgs": "--port 9250",

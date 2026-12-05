@@ -142,12 +142,24 @@ to `SystemVerilogCore`, and the wrapper only reads what the server hands it. It
 registers rows and answers questions about those rows. That is what keeps
 "the wrapper adds features" from becoming "a second data owner".
 
-## Tests
+## Verifying a settings file
 
-`SystemVerilogLanguageServer.Tests/WrapperSettingsTests.cs` covers the settings →
-catalog → wire path, including the guarantees that matter most:
+There is **no test project in this repository** (the companion
+`SystemVerilogLanguageServer.Tests` project lives with the desktop editor). The
+guarantees that matter can be checked directly with the binary:
 
-- a wrapper with an empty settings file behaves **exactly** like the server,
-- a settings row can never replace a built-in row,
-- registration is idempotent (a reload cannot duplicate rows),
-- a row the wrapper does not own falls through to the server's own handling.
+| Guarantee | How to check |
+|---|---|
+| an empty settings file behaves **exactly** like the server | run `--selftest` with and without the file; the responses must match |
+| a settings row can never replace a built-in row | put a built-in id (e.g. `openInExplorer`) in the file; the built-in row keeps its behaviour |
+| registration is idempotent (a reload cannot duplicate rows) | `--hierarchy-menu-manifest` after a reload; each id appears once |
+| a row the wrapper does not own falls through to the server | invoke a built-in id through `rtl/hierarchyMenuInvoke` |
+
+```
+SystemVerilogLanguageServerWrapper --settings my.settings.yaml --hierarchy-menu-manifest
+SystemVerilogLanguageServerWrapper --settings my.settings.yaml --wrapper-tool-commands
+SystemVerilogLanguageServerWrapper --settings my.settings.yaml --selftest
+```
+
+A malformed settings file is not a test failure either: it leaves the server's
+defaults in place and prints one line to stderr.
