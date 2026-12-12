@@ -84,14 +84,6 @@ internal static class Program
                 write: forwarded[0] == "--write-hierarchy-menu-manifest");
         }
 
-        if (forwarded.Count > 0
-            && (forwarded[0] == "--write-hover-grammar" || forwarded[0] == "--check-hover-grammar"))
-        {
-            return LspManifestTools.RunHoverGrammar(
-                forwarded.Count > 1 ? forwarded[1] : null,
-                write: forwarded[0] == "--write-hover-grammar");
-        }
-
         if (forwarded.Count > 0 && forwarded[0] == "--hierarchy-menu-manifest")
         {
             return LspManifestTools.RunPrintHierarchyMenuManifest();
