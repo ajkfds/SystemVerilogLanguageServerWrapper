@@ -204,8 +204,6 @@ wrapper is a drop-in replacement:
 | `--selftest` | drive a synthetic session and print the responses |
 | `--write-hierarchy-menu-manifest <package.json>` | rewrite the menu blocks and badge icons |
 | `--check-hierarchy-menu-manifest <package.json>` | verify them (exit 1 when stale) |
-| `--write-hover-grammar <extension folder>` | rewrite the hover TextMate grammar |
-| `--check-hover-grammar <extension folder>` | verify it |
 | `--hierarchy-menu-manifest` | print the manifest as JSON (diagnostics) |
 | `--settings <path>` | **wrapper only**: settings file to use |
 | `--wrapper-tool-commands` | **wrapper only**: print contributed tool id → command as JSON |
