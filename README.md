@@ -55,6 +55,10 @@ server:
   # Workspace files parsed eagerly at initialize (default 200). More makes the
   # first RTL Hierarchy render complete but delays startup.
   maxEagerParseFiles: 400
+  # Fill in the levels BELOW a clicked hierarchy node in the background
+  # (default true). The clicked level itself always comes back with the click;
+  # this only controls the speculative work that makes the NEXT click free.
+  backgroundHierarchyWalk: true
   # Name reported in the initialize result's serverInfo.
   name: SystemVerilogLanguageServer (RtlEditor2)
 

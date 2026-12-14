@@ -43,6 +43,14 @@ public static class WrapperServerOptions
             options.MaxEagerParseFiles = eager;
         }
 
+        // Null keeps the server's default (on). Only an explicit value is
+        // applied, so an unset setting cannot silently disable the background
+        // walk - the same rule the number above follows.
+        if (settings.Server.BackgroundHierarchyWalk is bool walk)
+        {
+            options.BackgroundHierarchyWalk = walk;
+        }
+
         if (!string.IsNullOrWhiteSpace(settings.Server.Name))
         {
             options.ServerName = settings.Server.Name!;

@@ -194,6 +194,10 @@ public static class WrapperSettingsLoader
         sb.Append("  # Workspace files parsed eagerly at initialize. The default is 200;\n");
         sb.Append("  # more makes the first RTL Hierarchy render complete but delays startup.\n");
         sb.Append("  #maxEagerParseFiles: 400\n");
+        sb.Append("  # Fill in the levels BELOW a clicked node in the background (default true).\n");
+        sb.Append("  # The clicked level always comes back with the click; this only controls\n");
+        sb.Append("  # the speculative work that makes the NEXT click free.\n");
+        sb.Append("  #backgroundHierarchyWalk: true\n");
         sb.Append("  #name: SystemVerilogLanguageServer (RtlEditor2)\n");
         sb.Append('\n');
         sb.Append("menu:\n");

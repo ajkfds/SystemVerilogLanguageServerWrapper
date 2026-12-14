@@ -141,6 +141,28 @@ public sealed class WrapperServerSection
     public int? MaxEagerParseFiles { get; set; }
 
     /// <summary>
+    /// Whether clicking a hierarchy node also fills in the levels BELOW it in
+    /// the background. Null keeps the server's default (on).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The level the user actually clicked always comes back with the click, so
+    /// this only controls the speculative part. On (the default) makes the
+    /// SECOND click cheap - expanding a grandchild costs nothing because the
+    /// background walk already parsed it. Off leaves every level to be parsed
+    /// when it is expanded: slower, but no background work competes with the
+    /// editor at all.
+    /// </para>
+    /// <para>
+    /// Turning it off is the right choice on a very large design where the
+    /// background parse would keep a core busy for a long time after a click,
+    /// or when a reproducible parse order matters (the tests do the same thing
+    /// programmatically, see <c>BackgroundHierarchyWalkEnabled</c>).
+    /// </para>
+    /// </remarks>
+    public bool? BackgroundHierarchyWalk { get; set; }
+
+    /// <summary>
     /// Name the server reports in <c>serverInfo</c>. Null keeps the server's own
     /// name; a wrapper usually sets it so the client log shows which binary is
     /// answering.
