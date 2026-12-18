@@ -177,6 +177,182 @@ snippets:
   without a way to reach it.
 - A snippet that must **compute** its text is added in C# (see above).
 
+### Adding a form from C# — the form hook
+
+A settings file can add a row that runs one of the server's **existing** actions.
+A form (a screen with its own fields and buttons) needs code, so it is registered
+through `LspServerOptions.FormFactory`:
+
+```csharp
+// Program.cs, before the LSP loop starts
+LspServerOptions options = new()
+{
+    FormFactory = request => request.FormName == "myForm"
+        ? new MyForm(request)          // an IUiController you write
+        : null,                        // "not mine" — the server keeps its own forms
+};
+```
+
+```csharp
+// MyForm.cs — the request is passed in, so the form knows its target
+internal sealed class MyForm : IUiController
+{
+    private readonly UiForm _form = new() { Title = "My Settings" };
+
+    public MyForm(UiFormRequest request)
+    {
+        _form.Add(new UiInputItem
+        {
+            Id = "command",
+            Label = "Command line",
+            Value = request.Arguments.TryGetValue("commandLine", out string? seed) ? seed : "",
+        });
+    }
+
+    public UiNode Build() => _form.Build();
+    public UiActionResult Handle(UiEvent uiEvent) => _form.Handle(uiEvent);
+}
+```
+
+The factory returns an **`IUiController`**, not a tree. That is the whole point:
+the server registers your controller in the open-form session and routes
+`rtl/ui/event` / `rtl/ui/close` to it exactly as it does its own, so a contributed
+form gets session lifetime, event delivery and close handling for free. **No
+protocol is added or changed.**
+
+#### The rules
+
+| Rule | Why |
+|---|---|
+| The **built-in names are matched first**: `autoConnect`, `messages`, `snippetForm`, `nodeProperty`. Your factory is only asked for a name none of them claims. | A host can **add** a form, never shadow or break a built-in one — the same rule `IMenuContribution` follows for menu rows. |
+| Return `null` for a name you do not own. | The server then answers `unknown form kind: <name>` instead of opening an empty panel. |
+| Throwing is contained. | The client is shown the reason and the session stays usable; a form must not take the language server down. |
+| The name must not change once published. | It crosses the wire (the client sends it back to `rtl/ui/open`). |
+
+#### What the form is told: `UiFormRequest`
+
+All public types — nothing from the server's internals (`InMemoryFile`,
+`JsonElement`) is handed over, so a host does not couple to this implementation.
+
+| Property | Contents |
+|---|---|
+| `FormName` | The name the client asked for. |
+| `NodeKind` | `file` / `instance` / `folder` / `project`, or null when opened without a node. |
+| `NodeLabel` | The node's display label, or null. |
+| `File` | `IVerilogSourceFile` for a file / instance node. **Null for a folder or project.** |
+| `DirectoryPath` | **The directory the node acts on**: a folder node's own path, or a file's parent. |
+| `ProjectRoot` | The workspace folder the target belongs to. |
+| `RelativePath` / `FsPath` | Workspace-relative and absolute path of the node's file. |
+| `InstancePath` | `u_mid.u_leaf`, or null. |
+| `Arguments` | `IReadOnlyDictionary<string, string>` — free-form, passed through untouched. |
+
+The server resolves the locations (it owns the project and path rules), so a form
+does not have to re-derive them — a host that did would be a second implementation
+of `ResolveMenuDirPath` and disagree the first time a multi-root workspace opened.
+
+**A form does not need a document.** `File` is null for a folder / project target,
+which is what makes a settings screen possible at all.
+
+#### `Arguments`: one form name, several entry points
+
+`Arguments` is the `arguments` object the client sends with `rtl/ui/open`. Use it
+so one form can be reached from several places without a name per place:
+
+```jsonc
+// rtl/ui/open
+{ "kind": "myForm", "nodeKind": "folder", "fsPath": "/work/rtl",
+  "arguments": { "section": "simulation" } }
+```
+
+Only **string** values are carried. A non-string is skipped rather than
+stringified, so a client bug cannot silently become the literal text `"True"` in
+a form field.
+
+#### Building the screen: `UiForm` + items
+
+Write the form as a `UiForm` (or your own `IUiController`) — do not hand-build
+`UiNode` trees:
+
+```csharp
+UiForm form = new() { Title = "My Settings" };
+UiInputItem command = form.Add(new UiInputItem
+{
+    Id = "command",                 // echoed back as the event's nodeId
+    Label = "Command line",
+    Value = request.Arguments.TryGetValue("commandLine", out var s) ? s : "",
+});
+UiInputItem notes = form.Add(new UiInputItem { Label = "Notes", MultiLine = true });
+
+UiButtonItem apply = form.Add(new UiButtonItem { Label = "Apply", Style = UiStyle.Primary });
+apply.Clicked = _ => form.Close();
+
+command.Changed = _ => apply.Enabled = !string.IsNullOrWhiteSpace(command.Value);
+```
+
+- `UiForm.Contents` **is** the UI: add items, change their properties, and
+  `Build()` projects them onto the wire.
+- **Events are handlers, not id strings.** `Clicked` / `KeyPressed` / `Changed`
+  are ordinary C# closures, so nothing parses `"accept:3"` back into a decision.
+- **Ids are assigned for you** when you leave `Id` empty, and stay with the item
+  for its lifetime — an in-flight event still addresses the same item.
+
+#### Text fields: `UiInputItem`
+
+| Property | Meaning |
+|---|---|
+| `Label` / `Value` | Caption and current text. **The value is authoritative on the server**; the host only reports what was typed. |
+| `MultiLine` | Render a text area instead of a single-line box. It is the *only* difference — one widget, not two. |
+| `IsReadOnly` | Cannot be edited, but **can still be selected and copied**. Use it for a resolved path or a computed command line. |
+| `Enabled` | `false` greys the field out: it does not apply right now. |
+| `Placeholder` | Shown while the value is empty. |
+
+`IsReadOnly` is **not** the same as `Enabled = false`: a read-only value must stay
+copyable, which a disabled control is not. The item also **refuses the edit on the
+server side**, so a client cannot replace a value the server resolved.
+
+Typing arrives as `UiEvent { Kind = "input", NodeId = <field id>, Value = <new text> }`
+— the existing event shape, no new event type. `UiForm` updates `Value` and then
+calls `Changed`, so your handler already sees the new text. `input` is routed
+separately from `click` on purpose: typing is not "the user activated this row",
+so a form can re-validate on every keystroke.
+
+#### Reaching the form from the menu
+
+A form needs an entry point. The cheapest one reuses the **existing** "open a
+form" mechanism (the Property row uses it too): return a `FormKind` from a
+contributed menu row and nothing else.
+
+```csharp
+HierarchyMenuCatalog.Register(new HierarchyMenuCatalog.Entry
+{
+    Id = "myForm.open",
+    Label = "My Settings…",
+    Targets = HierarchyMenuCatalog.AppliesTo.All,   // folder / project included
+    Hosts = HierarchyMenuCatalog.Hosts.VsCode,
+    Action = HierarchyMenuCatalog.ActionKind.None,  // no built-in meaning
+    ContributedByHost = true,                       // the wrapper runs it
+    Group = 70,
+});
+
+// IMenuContribution.Invoke
+return new NavigateNodeMenuBuilder.InvokeResult
+{
+    Title = "My Settings",
+    FormKind = "myForm",        // <- the client sends this to rtl/ui/open
+};
+```
+
+`FormKind` with empty `Text` means "open a form"; the client then sends
+`rtl/ui/open` with that kind **and the node description**, which is how the form
+learns its folder. The native right-click menu additionally needs
+`npm run generate-menu` (see below).
+
+The worked example is `WrapperFormContribution` (`wrapperForm.settings`): a form
+with a single-line field, a multi-line box and read-only facts, reachable from
+every node kind including a folder. It is registered **unconditionally** — unlike
+`examples`, because the row and the factory must be registered together or the
+row would be a dead entry.
+
 ### `id` naming
 
 `id` becomes the VS Code command `systemverilogLsp.hierarchy.<id>`, so it must not
@@ -220,6 +396,13 @@ to `SystemVerilogCore`, and the wrapper only reads what the server hands it. It
 registers rows and answers questions about those rows. That is what keeps
 "the wrapper adds features" from becoming "a second data owner".
 
+The same holds for forms. A contributed form owns its **own screen state** (what
+the user typed, which section is open) and nothing else: the file, the parse
+result and the node description arrive in `UiFormRequest`, already resolved by
+the server. The wrapper never keeps a copy of them. The **interaction model
+belongs to the form**; the **session, event delivery and close handling belong to
+the server**.
+
 ## Tests
 
 `SystemVerilogLanguageServer.Tests/WrapperSettingsTests.cs` covers the settings →
@@ -229,6 +412,16 @@ catalog → wire path, including the guarantees that matter most:
 - a settings row can never replace a built-in row,
 - registration is idempotent (a reload cannot duplicate rows),
 - a row the wrapper does not own falls through to the server's own handling.
+
+`ContributedFormTests` and `WrapperFormContributionTests` cover the form hook:
+
+- an unknown form name reaches the host factory; a **built-in name does not**,
+- a factory that returns `null` yields the server's `unknown form kind`,
+- a factory that **throws** is reported and the server keeps answering,
+- the returned controller receives `rtl/ui/event`, and `rtl/ui/close` drops it,
+- a form opens on a **folder with no document**, and gets the directory, the
+  project root and its arguments,
+- typing into a field updates the server-side value and re-renders.
 
 ```
 dotnet test SystemVerilogLanguageServer.Tests/SystemVerilogLanguageServer.Tests.csproj
@@ -242,6 +435,8 @@ The same properties can be checked by hand with the binary:
 | a settings row can never replace a built-in row | put a built-in id (e.g. `openInExplorer`) in the file; the built-in row keeps its behaviour |
 | registration is idempotent (a reload cannot duplicate rows) | `--hierarchy-menu-manifest` after a reload; each id appears once |
 | a row the wrapper does not own falls through to the server | invoke a built-in id through `rtl/hierarchyMenuInvoke` |
+| a form opens on a folder (no document) | right-click a **folder** node → `Wrapper Settings…`; the form opens and names that folder |
+| typing reaches the server | type in `Command line`; `Apply` goes from greyed out to enabled |
 
 ```
 SystemVerilogLanguageServerWrapper --settings my.settings.yaml --hierarchy-menu-manifest
