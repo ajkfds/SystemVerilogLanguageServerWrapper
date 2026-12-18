@@ -32,6 +32,11 @@ public static class WrapperServerOptions
         LspServerOptions options = new()
         {
             MenuContribution = contribution,
+            // The wrapper's own forms. Registered unconditionally: they are this
+            // binary's feature, not an example, and the factory answers null for
+            // every name it does not own so the server's built-in forms are
+            // untouched.
+            FormFactory = WrapperFormContribution.CreateForm,
             Log = log,
         };
         if (settings?.Server == null) return options;

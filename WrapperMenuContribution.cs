@@ -173,6 +173,12 @@ public sealed class WrapperMenuContribution : IMenuContribution
         log?.Invoke("simulation: registered " +
             WrapperSimulationContribution.RowIds.Count + " stub row(s)");
 
+        // The form row. Always registered: the form factory is registered
+        // unconditionally too (see WrapperServerOptions), so a row without the
+        // factory (or the reverse) would be a dead entry.
+        WrapperFormContribution.RegisterRows();
+        log?.Invoke("form: registered the wrapper settings row");
+
         // The worked examples (one menu row + one snippet, written in C#). Off
         // unless the settings ask for them, so an otherwise empty settings file
         // still behaves exactly like the bare server.
@@ -224,6 +230,10 @@ public sealed class WrapperMenuContribution : IMenuContribution
             WrapperSimulationContribution.Invoke(id, context, argument);
         if (simulation != null) return simulation;
 
+        NavigateNodeMenuBuilder.InvokeResult? form =
+            WrapperFormContribution.Invoke(id, context, argument);
+        if (form != null) return form;
+
         NavigateNodeMenuBuilder.InvokeResult? example =
             WrapperExampleContribution.Invoke(id, context, argument);
         if (example != null) return example;
@@ -259,6 +269,13 @@ public sealed class WrapperMenuContribution : IMenuContribution
         string? simulation = WrapperSimulationContribution.GetDisabledReason(id, context);
         if (simulation != null) return simulation;
         if (WrapperSimulationContribution.RowIds.Contains(id)) return null;
+
+        // The settings row has no runtime condition: it opens a form that
+        // describes whatever the node is, including a folder with no file.
+        if (string.Equals(id, WrapperFormContribution.SettingsMenuId, StringComparison.Ordinal))
+        {
+            return null;
+        }
 
         return WrapperExampleContribution.GetDisabledReason(id, context);
     }
