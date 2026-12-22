@@ -52,8 +52,57 @@ public sealed class WrapperSettings
     /// </summary>
     public WrapperExamplesSection Examples { get; set; } = new WrapperExamplesSection();
 
+    /// <summary>
+    /// Parser settings the wrapper adds to every project it configures.
+    /// </summary>
+    public WrapperProjectSettingsSection ProjectSettings { get; set; } =
+        new WrapperProjectSettingsSection();
+
     /// <summary>Where the settings were read from, for the log.</summary>
     public string? SourcePath { get; set; }
+}
+
+/// <summary>
+/// The <c>projectSettings:</c> section: what the wrapper adds to each project's
+/// parser settings.
+/// </summary>
+/// <remarks>
+/// <b>Declarative where possible.</b> An annotation delimiter and a system task
+/// NAME are data, so they live here. A system task PARSER is code and cannot be
+/// expressed in YAML; that one is added in C# (see
+/// <see cref="WrapperProjectSettingsContribution"/>). Same split as
+/// <c>snippets</c> and <c>menu</c>.
+/// </remarks>
+public sealed class WrapperProjectSettingsSection
+{
+    /// <summary>The <c>annotation:</c> subsection.</summary>
+    public WrapperAnnotationSection Annotation { get; set; } = new WrapperAnnotationSection();
+
+    /// <summary>
+    /// System task names to accept, in addition to the standard catalogue.
+    /// </summary>
+    /// <remarks>
+    /// A name here is accepted as a statement with no extra parsing - the same
+    /// meaning a <c>null</c> parser has in the catalogue. A task that needs real
+    /// parsing is added in C#.
+    /// </remarks>
+    public List<string> SystemTasks { get; set; } = new List<string>();
+}
+
+/// <summary>The <c>projectSettings.annotation:</c> subsection.</summary>
+public sealed class WrapperAnnotationSection
+{
+    /// <summary>
+    /// Separator between an annotation key and its value
+    /// (<c>@sync:CLK_I</c> -&gt; <c>":"</c>). Null keeps the server's default.
+    /// </summary>
+    public string? KeyValueDelimiter { get; set; }
+
+    /// <summary>
+    /// Separator between annotation entries (<c>@sync:a,b</c> -&gt; <c>","</c>).
+    /// Null keeps the server's default.
+    /// </summary>
+    public string? Separator { get; set; }
 }
 
 /// <summary>The <c>examples:</c> section.</summary>

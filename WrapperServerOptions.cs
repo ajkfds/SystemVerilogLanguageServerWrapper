@@ -37,6 +37,10 @@ public static class WrapperServerOptions
             // every name it does not own so the server's built-in forms are
             // untouched.
             FormFactory = WrapperFormContribution.CreateForm,
+            // The wrapper's parser settings additions (annotation delimiters,
+            // system task names). Null when the settings ask for nothing, so an
+            // empty settings file leaves the server byte-identical.
+            ConfigureProjectSettings = WrapperProjectSettingsContribution.Build(settings),
             Log = log,
         };
         if (settings?.Server == null) return options;

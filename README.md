@@ -94,10 +94,31 @@ snippets:
         // ${1:copyright} ${2:year}
         // ${3:description}
 
+projectSettings:
+  # What the wrapper adds to EVERY project's parser settings. The server's own
+  # defaults are already in place when this runs, so leaving this out (or empty)
+  # changes nothing.
+  annotation:
+    # Separator between an annotation key and its value (@sync:CLK_I).
+    # Omit to keep ":".
+    #keyValueDelimiter: "="
+    # Separator between annotation entries (@sync:a,b).
+    #separator: ";"
+  # System tasks this simulator adds on top of the standard catalogue. A name
+  # here is accepted with no extra parsing; a task that needs real parsing is
+  # added in C# (see WrapperProjectSettingsContribution).
+  systemTasks: []
+    # - "$my_task"
+
 examples:
   # Registers the worked example from WrapperExampleContribution (see below).
   enabled: true
 ```
+
+`projectSettings` is the declarative half of the project-settings hook. A system
+task **parser** is code, so it cannot be written here - the same split as
+`snippets` (literal text) versus a C# snippet that computes its text. See
+"How the wrapper uses Core / Server" below for the rules.
 
 Print a commented starting point with:
 
@@ -347,6 +368,45 @@ return new NavigateNodeMenuBuilder.InvokeResult
 learns its folder. The native right-click menu additionally needs
 `npm run generate-menu` (see below).
 
+### Running the server's hierarchy walk from a row — `HierarchyAnalysis`
+
+A row that needs the design parsed to its leaves (a file list, a simulator run, a
+lint pass) must **not** walk the hierarchy itself. The server exposes its own walk
+through `LspServerOptions.HierarchyAnalysis`:
+
+```csharp
+// WrapperServerOptions.Build / Program.cs
+LspServerOptions options = new()
+{
+    HierarchyAnalysis = request =>
+    {
+        // Returning a result is the signal "I want an analysis"; the server then
+        // performs the walk and hands back ITS report (the counts a caller reads
+        // are the server's, not whatever was returned here).
+        return new HierarchyAnalysisResult();
+    },
+};
+```
+
+`HierarchyAnalysisResult` reports facts, and whether the result is good enough is
+the host's decision:
+
+| Property | Meaning |
+|---|---|
+| `ParsedInstanceCount` | How many instance nodes the walk materialised. |
+| `VisitedFileCount` | How many files it actually visited. **0 means "nothing had to be re-walked"** — the second call on an unchanged design is nearly free. |
+| `WasCancelled` | The walk was cancelled (an edit, or a newer request), **or** the workspace was still being prepared and the analysis gave up waiting (20 s). A partial list is possible. |
+| `WasTruncated` | The walk hit the depth cap, so it may be incomplete. |
+| `UnresolvedNames` | Names still unresolved after the pass, as `RelativePath:Name`. The pass re-parses the files that reported one, so what is left is either genuinely missing or a cross-project reference it could not see. |
+
+**`WasCancelled` is not an error.** It means "this may be short" — report it to
+the user instead of writing a file list that silently omits modules.
+
+The request (`HierarchyAnalysisRequest`) carries the node the way the tree
+addresses it (`Uri` + `InstancePath`), so the walk resolves exactly the node the
+user clicked. The types live in `SystemVerilogCore.Data` because they are plain
+data: the wrapper can name them without referencing the server's internals.
+
 The worked example is `WrapperFormContribution` (`wrapperForm.settings`): a form
 with a single-line field, a multi-line box and read-only facts, reachable from
 every node kind including a folder. It is registered **unconditionally** — unlike
@@ -389,6 +449,100 @@ wrapper is a drop-in replacement:
 | `--wrapper-tool-commands` | **wrapper only**: print contributed tool id → command as JSON |
 | `--write-sample-settings [path]` | **wrapper only**: write/print the sample settings |
 
+## How the wrapper uses Core / Server (the rules)
+
+The wrapper sits in front of two assemblies it does **not** own:
+
+```
+SystemVerilogCore          data + rules + parser (UI-free)
+        ^
+SystemVerilogLanguageServer   the reference host: it reads Core and speaks LSP
+        ^
+SystemVerilogLanguageServerWrapper   THIS binary: config + extra rows/forms
+        ^
+RtlEditorVscodeExtension      display only
+```
+
+Four rules decide what the wrapper may do. They are not style preferences - each
+one exists because the alternative produced a bug.
+
+### 1. The wrapper holds no data
+
+No parse result, no item tree, no buffer, no file table. Everything it shows or
+reports comes from `SystemVerilogCore` **through the server**, in the request the
+server hands over (`UiFormRequest`, `NavigateNodeMenuContext`,
+`HierarchyAnalysisRequest`).
+
+**Why.** Two owners of the tree means two answers to "what does this file
+declare", and the wrapper's copy would be the stale one - it has no updater.
+
+### 2. Ask the server; do not reimplement its rules
+
+The wrapper's job is to **add** behaviour, never to decide what the server
+already decides. Concretely:
+
+| The wrapper wants | It uses | It must NOT |
+|---|---|---|
+| the files a simulator would compile | `HierarchyAnalysis` (the server's own walk) | walk the hierarchy itself |
+| which directory a node acts on | `NavigateNodeMenuContext.DirPath` | call `Path.GetDirectoryName` on the node path |
+| which project a file belongs to | `UiFormRequest.ProjectRoot` | match paths against its own list |
+| whether a row applies to a node | `GetDisabledReason(context)` | guess from the node kind alone |
+| the text of a form | `UiForm` + `UiInputItem` | build `UiNode` trees by hand |
+
+**Why `HierarchyAnalysis` and not a walk of its own.** The walk's safety rules -
+path-local cycle detection, the depth cap, the re-parse flags, yielding to a
+foreground request - live in the server and are the reason it terminates. A
+second implementation would drift, and the failure mode is a compile list that is
+silently short. The wrapper **cannot** write one anyway: every type it would need
+(`InMemoryFile`, the walk itself) is `internal`.
+
+**Why the directory comes from the context.** `ResolveMenuDirPath` has a rule
+(folder nodes act on themselves, files on their parent) that already caused one
+reported bug. A host that re-derived it would disagree the first time a
+multi-root workspace opened.
+
+### 3. Fallback, never override
+
+Every hook the wrapper installs returns `null` for anything it does not own, and
+the server keeps its own behaviour:
+
+| Hook | The wrapper is asked | Built-in names |
+|---|---|---|
+| `IMenuContribution.Invoke` / `GetDisabledReason` | only for rows with `ContributedByHost = true` | the server answers first |
+| `IMenuContribution.BuildSnippet` | only after the server's own snippets | can never be redefined |
+| `LspServerOptions.FormFactory` | only for a name the built-in switch does not claim (`autoConnect`, `messages`, `snippetForm`, `nodeProperty`) | cannot be shadowed |
+| `LspServerOptions.ConfigureProjectSettings` | once per project, **after** the defaults are in place | `Action`, so tables can only be added to |
+
+`ConfigureProjectSettings` is an `Action<settings, context>` and not a
+`Func<settings>` on purpose: a factory would let a wrapper replace the object,
+and a wrapper that forgot one table would produce a server where `$display` is
+"an unsupported system task" with nothing saying why. Overwriting an **existing**
+entry is allowed (a simulator with its own `$display`); keep the standard
+behaviour by adding keys only.
+
+### 4. An empty settings file changes nothing
+
+The wrapper's central promise. A missing, unreadable or empty
+`wrapper.settings.yaml` must leave the server byte-identical - which is why
+`WrapperProjectSettingsContribution.Build` returns **`null`** rather than an empty
+action when nothing is configured, and why `examples` is off by default.
+
+`WrapperSettingsTests` pins it (`an empty settings file behaves exactly like the
+server`), and `--selftest` with and without the file is the manual check.
+
+### The four hooks, in one place
+
+| Hook | Question it answers | Lifetime |
+|---|---|---|
+| `IMenuContribution` | what does this row do for this node? | once per session |
+| `FormFactory` | build a form the server does not define | per `rtl/ui/open` |
+| `HierarchyAnalysis` | run the server's walk and report what it did | per request |
+| `ConfigureProjectSettings` | add to a project's parser settings | once per project, before the first parse |
+
+Each is a delegate on `LspServerOptions`, installed by
+`LspServerHost.RunLoopAsync` before the first request arrives. A host that
+installs none of them gets the bare server.
+
 ## Boundaries
 
 The wrapper holds **no** parse result, tree or buffer: the project data belongs
@@ -412,6 +566,26 @@ catalog → wire path, including the guarantees that matter most:
 - a settings row can never replace a built-in row,
 - registration is idempotent (a reload cannot duplicate rows),
 - a row the wrapper does not own falls through to the server's own handling.
+
+`ProjectSettingsExtensionTests` covers the project-settings hook:
+
+- the hook runs on a **fully populated** catalogue (a host cannot ship a server
+  where `$display` is unknown by forgetting a table),
+- it runs **once per project**, and before anything has parsed with it,
+- a contributed system task name is accepted by the parser, and an **overridden**
+  one replaces the standard entry,
+- with no hook every default is kept,
+- the annotation delimiter is honoured by the port-group / sync readers (they
+  used to compare against a literal `":"`).
+
+`HierarchyAnalysisApiTests` covers the analysis hook: the host's request and the
+built-in Simulation Setup row run the same walk, the request / result are public
+data only, and with no hook installed nothing changes.
+
+`WorkspacePreparationTests` covers the startup contract: `initialize` answers
+before the workspace is ready, a hierarchy request during preparation is answered
+(not refused), `Ready` pushes `rtl/workspaceState` and a hierarchy invalidation,
+and an edit releases anything waiting.
 
 `ContributedFormTests` and `WrapperFormContributionTests` cover the form hook:
 
