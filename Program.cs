@@ -89,6 +89,15 @@ internal static class Program
             return LspManifestTools.RunPrintHierarchyMenuManifest();
         }
 
+        if (forwarded.Count > 0 && forwarded[0] == "--hierarchy-menu-command-ids")
+        {
+            // The extension registers a command per catalog row. Asking the
+            // WRAPPER is what makes the wrapper's own rows work: the client used
+            // to hold a hand-written id list, so a contributed row declared a
+            // command nothing had registered ("command not found" on click).
+            return LspManifestTools.RunPrintHierarchyMenuCommandIds();
+        }
+
         if (forwarded.Count > 0 && forwarded[0] == "--wrapper-tool-commands")
         {
             // The extension asks which contributed tool ids map to which VS Code
