@@ -79,9 +79,16 @@ internal static class Program
             && (forwarded[0] == "--write-hierarchy-menu-manifest"
                 || forwarded[0] == "--check-hierarchy-menu-manifest"))
         {
+            // <b>Generated from THIS wrapper's definition.</b> The rows are
+            // already registered above (RegisterRows), and that is the whole
+            // point: the file is built from what this binary provides, so the
+            // repository never has to carry a wrapper-specific id diff. The
+            // committed package.json is generated with no settings file, i.e. by
+            // the bare server's definition.
             return LspManifestTools.RunHierarchyMenuManifest(
                 forwarded.Count > 1 ? forwarded[1] : null,
-                write: forwarded[0] == "--write-hierarchy-menu-manifest");
+                write: forwarded[0] == "--write-hierarchy-menu-manifest",
+                registerHostRows: contribution.RegisterRows);
         }
 
         if (forwarded.Count > 0 && forwarded[0] == "--hierarchy-menu-manifest")
